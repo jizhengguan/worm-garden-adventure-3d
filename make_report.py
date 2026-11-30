@@ -1,0 +1,322 @@
+"""Build the 6-10 page technical report as a DOCX."""
+import os
+from docx import Document
+from docx.shared import Cm, Pt, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_TABLE_ALIGNMENT
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+SHOT = os.path.join(BASE, "screenshots")
+
+doc = Document()
+sec = doc.sections[0]
+sec.page_width, sec.page_height = Cm(21.0), Cm(29.7)
+sec.left_margin = sec.right_margin = Cm(2.0)
+sec.top_margin = sec.bottom_margin = Cm(1.9)
+
+normal = doc.styles["Normal"]
+normal.font.name = "Calibri"
+normal.font.size = Pt(10.5)
+normal.paragraph_format.space_after = Pt(5)
+normal.paragraph_format.line_spacing = 1.12
+
+for name, size, color in (("Heading 1", 15, "0B4F6C"), ("Heading 2", 12, "0B4F6C")):
+    st = doc.styles[name]
+    st.font.name = "Calibri"
+    st.font.size = Pt(size)
+    st.font.color.rgb = RGBColor.from_string(color)
+    st.paragraph_format.space_before = Pt(10)
+    st.paragraph_format.space_after = Pt(4)
+
+
+def para(text, bold=False, italic=False, size=None, align=None, color=None):
+    p = doc.add_paragraph()
+    r = p.add_run(text)
+    r.bold = bold
+    r.italic = italic
+    if size:
+        r.font.size = Pt(size)
+    if color:
+        r.font.color.rgb = RGBColor.from_string(color)
+    if align:
+        p.alignment = align
+    return p
+
+
+def bullet(text):
+    p = doc.add_paragraph(text, style="List Bullet")
+    p.paragraph_format.space_after = Pt(2)
+    return p
+
+
+def image(name, caption, width=15.0):
+    path = os.path.join(SHOT, name)
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.add_run().add_picture(path, width=Cm(width))
+    c = doc.add_paragraph()
+    c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = c.add_run(caption)
+    r.italic = True
+    r.font.size = Pt(8.5)
+    r.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
+
+
+# ------------------------------------------------------------------ cover
+for _ in range(4):
+    doc.add_paragraph()
+para("Worm's Garden Adventure 3D", bold=True, size=30, align=WD_ALIGN_PARAGRAPH.CENTER, color="0B4F6C")
+para("A software 3D renderer built with NumPy, Pygame and Pillow", size=14,
+     align=WD_ALIGN_PARAGRAPH.CENTER, color="2E6F8E")
+for _ in range(6):
+    doc.add_paragraph()
+para("Computer Graphics Programming (GEIAL31L-B2a)", size=11, align=WD_ALIGN_PARAGRAPH.CENTER)
+para("Student project report", size=11, align=WD_ALIGN_PARAGRAPH.CENTER)
+para("Name: ______________________    Neptun: ____________", size=11, align=WD_ALIGN_PARAGRAPH.CENTER)
+para("30 November 2026", size=11, align=WD_ALIGN_PARAGRAPH.CENTER)
+doc.add_page_break()
+
+# ------------------------------------------------------------------ 1
+doc.add_heading("1. Goal and the retained 2D game", level=1)
+para("The supplied game is a 2D maze game. A worm walks through a procedurally generated maze, "
+     "collects four apples (three worth 50 points and one worth 100), avoids water hazards and bird "
+     "enemies, and may only leave through the checkered exit after every apple is collected. Score, "
+     "level number and a timer are shown in a HUD. The assignment was to keep this gameplay while "
+     "replacing the 2D drawing with a real 3D rendering pipeline that performs the model, view and "
+     "projection mathematics in NumPy and presents the result through Pygame.")
+para("The result is a small software rasterizer. Every visible surface is a triangle transformed by "
+     "4×4 matrices, clipped against the near plane, projected, and rasterized into a NumPy colour "
+     "framebuffer with a float Z-buffer. Pillow generates the textures, Pygame only presents the "
+     "finished framebuffer and draws screen-space text. No game engine, GPU renderer or hidden 3D "
+     "library is used.")
+image("final_perspective.png", "Figure 1. The complete 3D scene in perspective: textured maze, ground, worm, apples, birds, water and flags.")
+
+# ------------------------------------------------------------------ 2
+doc.add_heading("2. World coordinates and the 2D-to-3D conversion", level=1)
+para("The world uses a right-handed convention: X points east, Y points up, and Z points south. One "
+     "maze cell is exactly one world unit, so the maze is 10 × 10 units in the demo. The original "
+     "pixel lengths are divided by 50 when they are needed; the renderer itself never uses pixels as "
+     "world data.")
+para("A cell (column, row) has its centre at")
+para("cell_center_3d(col, row) = (col + 0.5, 0, row + 0.5)", italic=True)
+para("For example, cell (2, 1) becomes (2.5, 0.0, 1.5). A north or south wall runs along X and is "
+     "placed at the grid line z = row; an east or west wall runs along Z and is placed at x = column. "
+     "The wall run is 0.9 units high and 0.18 units thick. The collision rectangles are built from "
+     "exactly the same runs as the rendered geometry, so the visible walls and the player's collision "
+     "footprint cannot drift apart.")
+para("The maze is generated by a recursive backtracker on the same north/east/south/west wall flags as "
+     "the 2D original. Consecutive wall segments are merged into longer runs before rendering. This "
+     "keeps the wall-flag logic identical while reducing the number of runs from several hundred to "
+     "about 50. The outer boundary is completely closed; the start and finish flags stand on free cells "
+     "inside the maze, so the player can never leave the arena or walk around the outside of the maze.")
+
+# ------------------------------------------------------------------ 3
+doc.add_heading("3. Meshes, 4×4 matrices and normals", level=1)
+para("A mesh stores local-space vertices, triangle indices and per-vertex UV coordinates. A unit cube "
+     "mesh (24 vertices, 12 triangles) is used for poles and bird wings; a low-poly sphere is generated "
+     "from latitude/longitude rings; the floor is a single quad; the water is a triangle fan. Wall runs "
+     "use a dedicated 2-triangle top quad, plus a 2-triangle side quad when the camera is low enough to "
+     "see the wall's height. At the default top-down angle only the top is submitted, which keeps the "
+     "maze readable and cuts the wall triangle count by two thirds compared with a closed box.")
+para("All transforms are 4×4 matrices used with column vectors. Translation, rotation about Y, and "
+     "non-uniform scale are composed as M = T · R · S. A point is transformed as p' = M · (p, 1), while "
+     "a direction uses w = 0 so that translation never moves it. Surface normals use the inverse "
+     "transpose of the upper-left 3 × 3 block; for the axis-aligned wall scaling this is diagonal, but "
+     "the general helper is implemented and tested.")
+para("Worked example: translation(2, 0, 3) · rotation_y(90°) · (1, 0, 0) = (2, 0, 2). The point rotates "
+     "from +X to −Z and is then translated. The automated test checks exactly this value.")
+para("The full vertex path is: local → world (model matrix) → camera (view matrix) → clip "
+     "(projection matrix) → normalised device coordinates → screen pixels. The model matrix of every "
+     "wall is built once per level and reused, which keeps per-frame CPU work focused on animation.")
+
+# ------------------------------------------------------------------ 4
+doc.add_heading("4. Camera, perspective and orthographic projection", level=1)
+para("The camera stores an eye position, a target and a world-up vector. The view basis is built as")
+para("f = normalize(target − eye)    r = normalize(f × up)    u = r × f", italic=True)
+para("and the view matrix places these axes in its rows with the corresponding negative dot products "
+     "in the translation column. The camera can orbit around its target (mouse drag), zoom (wheel) and "
+     "snap to three presets: a near-top-down overview, a low side view, and a smoothed third-person follow view.")
+para("Perspective uses f = 1 / tan(fov/2) and divides camera-space X and Y by the positive depth:")
+para("sx = W/2 + (f/aspect) · xc/zc        sy = H/2 − f · yc/zc", italic=True)
+para("Orthographic projection uses a fixed half-height in world units and does not divide by depth:")
+para("sx = W/2 + xc · (H / (2·half_height))        sy = H/2 − yc · (H / (2·half_height))", italic=True)
+para("The P key switches between the two projections without moving the camera. A small worked "
+     "perspective example with f = 500 pixels, W = 640, H = 480 and camera point (1, 2, 5) gives "
+     "sx = 320 + 500·1/5 = 420 and sy = 240 − 500·2/5 = 40, matching the handbook's numerical example.")
+para("Both projections share the same near-plane clipping and Z-buffer code. For orthographic "
+     "projection the interpolated depth is linear in screen space; for perspective it is "
+     "perspective-correct and interpolated through 1/z. This distinction is implemented explicitly, "
+     "because using the perspective rule for orthographic triangles produced incorrect visibility "
+     "during development.")
+image("final_orthographic.png", "Figure 2. The same scene in orthographic projection: distant walls keep their size; the HUD reports the projection name.")
+image("final_wireframe.png", "Figure 3. F1 wireframe debug view: projected triangle edges reveal the mesh structure.")
+
+# ------------------------------------------------------------------ 5
+doc.add_heading("5. Triangle rasterization, clipping and the Z-buffer", level=1)
+para("Each triangle is transformed to camera space. If all three vertices are in front of the near "
+     "plane it is projected directly. If some are behind, a Sutherland–Hodgman pass clips the polygon "
+     "at z = near, interpolating position and UV along the cut edges, and the resulting polygon is "
+     "fan-triangulated. This prevents the huge inverted triangles that appear when a vertex behind the "
+     "camera is naively divided by a negative depth.")
+para("Rasterization uses edge functions. For a triangle with screen vertices p0, p1, p2, the signed "
+     "area is")
+para("A = (x1−x0)(y2−y0) − (y1−y0)(x2−x0)", italic=True)
+para("and a pixel is inside when all three edge functions have the sign of A. Only the screen bounding "
+     "rectangle is tested. Barycentric weights are the edge values divided by A. Under perspective, "
+     "1/z, u/z and v/z are interpolated linearly and then divided by the interpolated 1/z; under "
+     "orthographic projection u, v and z are interpolated directly.")
+para("The Z-buffer starts at infinity for every frame. A pixel is written only if its interpolated "
+     "camera depth is smaller than the stored depth. The test therefore rejects far surfaces behind "
+     "near ones independent of drawing order, which the painter's algorithm in the 2D version could "
+     "not guarantee. Back-face culling is performed in world space by comparing the geometric normal "
+     "with the vector from the face centre to the eye; the wall quads and spheres use it, while "
+     "the flags are explicitly double-sided.")
+para("The renderer also exposes two debug views. F1 draws the projected triangle edges over the colour "
+     "buffer (wireframe), and F3 replaces the colour buffer with a greyscale visualisation of the depth "
+     "buffer. Figure 3 and Figure 4 are screenshots of these modes.")
+image("final_depth.png", "Figure 4. F3 depth-buffer view: brighter pixels are nearer to the camera; the walls, ground and creatures are resolved per pixel.")
+
+# ------------------------------------------------------------------ 6
+doc.add_heading("6. Lighting, textures and animation", level=1)
+para("Shading is flat per triangle. The world-space normal n is computed from the transformed "
+     "triangle edges and normalised. With a unit light direction L pointing from the surface toward "
+     "the light, the intensity is")
+para("I = ka + kd · max(0, n · L),    ka = 0.48, kd = 0.58", italic=True)
+para("and the material colour (or sampled texture colour) is multiplied by I. For example, n·L = 0.60 "
+     "gives I = 0.48 + 0.58·0.60 = 0.828. The walls use a warm stone texture, the ground a green grass "
+     "texture, the flags a checker texture and the water a ripple texture. The light direction is "
+     "fixed and shared by all materials, so the same face is consistently brighter or darker as the "
+     "camera moves.")
+para("Textures are generated procedurally by Pillow at startup and loaded into NumPy arrays. UV "
+     "coordinates are attached to the mesh vertices, scaled by a material factor (for example the "
+     "walls repeat the stone texture along their length), and sampled with either nearest-neighbour "
+     "or bilinear filtering (the T key toggles the filter). Bilinear filtering blends four neighbouring "
+     "texels and visibly softens the checker and stone patterns.")
+para("Three-dimensional animation is present in several places: bird wings rotate around the body with "
+     "a sine wave, apples bob vertically with a time-dependent offset, water discs pulse, the worm's "
+     "body segments follow the recorded head trail, and particles move under gravity with a small "
+     "ground bounce. The particles are real 3D points: they are transformed by the camera, projected, "
+     "and depth-tested against the Z-buffer so a spark behind a wall is hidden. The F key launches a "
+     "firework at the worm's 3D position.")
+image("final_fireworks.png", "Figure 5. A 3D firework particle burst at the worm's position, projected and depth-tested against the scene.")
+
+# ------------------------------------------------------------------ 7
+doc.add_heading("7. Gameplay conversion and collisions", level=1)
+para("Movement is world-aligned: W and S change Z, A and D change X, and diagonal input is normalised "
+     "before it is multiplied by the speed (4.6 units/s). The displacement is split into substeps of at "
+     "most 0.08 units, and X and Z are resolved separately. Each axis is accepted only if the player's "
+     "circle (radius 0.22) does not intersect any wall AABB. This produces sliding along a wall without "
+     "tunnelling through it.")
+para("Jumping is a real vertical simulation. On Space, if the worm is grounded, the vertical velocity "
+     "is set to 4.6 units/s. Gravity is 10.5 units/s²; the velocity is integrated every frame, the "
+     "position is raised in world Y, and the worm lands when Y reaches the ground. The peak height is "
+     "approximately v0²/(2g) = 1.01 units, which is high enough to clear the water and bird collision "
+     "heights. The 2D version only moved a screen-space offset; here Y is a genuine world coordinate.")
+para("Collisions are height-aware. Water catches the worm only when its feet are below 0.28 units; a "
+     "jump therefore clears a pool. Birds use a horizontal circle test plus a vertical tolerance of "
+     "0.38 units, so a high jump clears a bird. Apples are collected by a full 3D distance test "
+     "(0.42 units) from the worm's centre, and the exit only opens after all four apples are collected. "
+     "The score values (50, 50, 50, 100), the timer, the level increment, the regeneration of the maze "
+     "and the R restart all follow the original rules.")
+image("final_follow.png", "Figure 6. Third-person follow camera: the target smoothly tracks the worm through the maze.")
+
+# ------------------------------------------------------------------ 8
+doc.add_heading("8. Part B: two original extensions", level=1)
+para("Extension 1 — depth fog (graphics). Every rasterized pixel knows its interpolated camera depth z. "
+     "A blend factor is computed as")
+para("f = clamp((z − z_start) / (z_end − z_start), 0, 1) · strength", italic=True)
+para("with z_start = 12, z_end = 34 and strength = 0.45, and the shaded colour is blended toward the "
+     "deep-blue fog colour by f. The G key disables the effect for a direct before/after comparison. "
+     "Figure 7 shows the same camera with fog off; comparing it with Figure 1 shows that the far wall "
+     "and ground lose contrast and recede, while the near corridor stays readable. A correctness check "
+     "is that the fog factor is zero for depths below z_start and saturates only beyond z_end. The "
+     "limitation is that the fog is uniform (one density everywhere) and is applied to all materials, "
+     "including the sky-coloured distance.")
+image("final_fog_off.png", "Figure 7. Extension 1, before: the same view with depth fog disabled (G).")
+para("Extension 2 — smoothed third-person follow camera (graphics/gameplay). Preset 3 places the camera "
+     "behind the worm and updates its look-at target every frame with an exponential smoother:")
+para("target ← 0.82 · target + 0.18 · worm_position", italic=True)
+para("The camera position is then recomputed from the orbit parameters, so the camera follows the worm "
+     "without the jitter of a raw position copy. A test moves the worm and checks that the smoothed "
+     "target approaches the player. The limitation is that the follow camera does not test wall "
+     "geometry, so it can clip into a wall in a very narrow corridor; the elevated and side presets do "
+     "not have this problem.")
+image("final_bilinear.png", "Figure 8. Bonus comparison: bilinear texture filtering (T) softens the stone and grass patterns.")
+
+# ------------------------------------------------------------------ 9
+doc.add_heading("9. Tests, performance and limitations", level=1)
+para("The automated suite in tests.py contains 18 checks. It separates mathematics from gameplay so a "
+     "broken matrix is found before a populated maze is debugged. The checks are:")
+for item in [
+    "translation + 90° Y rotation gives the expected point (2, 0, 2);",
+    "translation does not affect direction vectors;",
+    "the inverse-transpose normal matrix maps a normal correctly;",
+    "perspective projection matches the handbook formula, including the screen Y flip;",
+    "orthographic projection keeps scale and maps near/far into the depth range;",
+    "near-plane clipping rejects vertices with z < near and returns a valid polygon;",
+    "the Z-buffer keeps the nearer of two overlapping triangles;",
+    "cell_center(2, 1) = (2.5, 0, 1.5);",
+    "circle versus AABB tests inside and outside;",
+    "every generated cell centre is walkable;",
+    "WASD movement changes the world position;",
+    "a jump rises above 0.3 units and lands back on the ground;",
+    "an apple is collected by 3D distance and adds its score;",
+    "water respawns the worm when its feet are low;",
+    "the same water does not trigger while the worm is above 0.28 units;",
+    "a high jump clears a bird, while ground contact still triggers it;",
+    "the finish increments the level after all apples are collected.",
+]:
+    bullet(item)
+para("The suite is run with python tests.py and ends with ALL 18 CHECKS PASSED.")
+
+para("Performance was measured on the development machine with the full scene (about 750 submitted "
+     "triangles; 280–310 triangles actually rasterized after culling). Each value is the best of "
+     "three four-render runs after a warm-up:")
+table = doc.add_table(rows=1, cols=3)
+table.style = "Light Grid Accent 1"
+table.alignment = WD_TABLE_ALIGNMENT.CENTER
+hdr = table.rows[0].cells
+for i, text in enumerate(("Internal resolution", "Render time (ms)", "Implied render rate (fps)")):
+    hdr[i].text = text
+    for p in hdr[i].paragraphs:
+        for r in p.runs:
+            r.bold = True
+for row in (("320 × 200", "31.8", "31.4"), ("400 × 250 (default)", "39.2", "25.5"),
+            ("480 × 300", "36.8", "27.2"), ("640 × 400", "44.9", "22.3")):
+    cells = table.add_row().cells
+    for i, text in enumerate(row):
+        cells[i].text = text
+para("This is a pure-Python/NumPy rasterizer: per-triangle Python and NumPy call overhead dominates, "
+     "not raw pixel fill. The default is therefore 400 × 250 (scaled to a 1000 × 625 window), which "
+     "gives about 25.5 fps; F5 selects 320 × 200 for about 31.4 fps. The 640 × 400 mode is still usable "
+     "(about 22.3 fps) and serves as a sharpness reference. The report does not claim "
+     "a 60 fps target; the handbook explicitly judges performance in context and asks for honest "
+     "measurements.")
+para("The window is resizable, and the renderer keeps the framebuffer aspect ratio equal to the window "
+     "aspect ratio when it is resized. The HUD is drawn in screen space after the 3D image, so text "
+     "stays readable in both projections. The orthographic camera uses the same aspect ratio, so the "
+     "scene is not stretched when the window changes shape.")
+para("The HUD also contains a screen-space minimap (M): a 2D top-down plan of the maze with the "
+     "worm, apples, birds, water and exit. It is a UI aid drawn with Pygame after the 3D image, not a "
+     "second 3D pass, so it costs almost nothing.")
+para("Known limitations: (1) the demo maze is 10 × 10 rather than the original 23 × 15; the constants "
+     "are easy to change, but the software renderer's frame time grows with the triangle count, so the "
+     "smaller maze is the defensible playable choice; (2) the follow camera can clip through walls; "
+     "(3) there are no shadows, anti-aliasing or smooth vertex normals; (4) fog is a single uniform "
+     "layer; (5) the renderer is CPU-only (no Numba/GPU path). These are stated rather than hidden.")
+para("Conclusion. The project keeps the original maze, movement, collision, jumping, hazards, apples, "
+     "scoring, timer and level progression, and replaces the 2D drawing with a real 4×4-matrix / "
+     "Z-buffer software renderer. Both projections, near-plane clipping, flat ambient+diffuse "
+     "lighting, Pillow textures, 3D animation and 3D particles are implemented and demonstrated, and "
+     "two extensions (depth fog and a smoothed follow camera) are compared before and after.")
+
+doc.add_heading("Statement of external code and assets", level=1)
+para("All game, engine and report code was written for this project. The only libraries used are "
+     "pygame-ce (window, input, timing, framebuffer presentation and HUD), NumPy (matrices, meshes, "
+     "rasterization and framebuffer) and Pillow (procedural texture generation). No external images, "
+     "3D models, game engines or hidden renderers are used. The textures in assets/ are generated by "
+     "the make_*_texture() functions in engine.py.")
+
+out = os.path.join(BASE, "REPORT.docx")
+doc.save(out)
+print("saved", out)
