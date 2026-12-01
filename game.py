@@ -127,7 +127,7 @@ class Maze:
                                        x + lx + WALL_T / 2, y + WALL_T / 2))
             else:
                 self.colliders.append((x - WALL_T / 2, y - WALL_T / 2,
-                                       x + WALL_T / 2, y + lz + WALL_T / 2))
+                                       x + WALL_T / 2, y + lx + WALL_T / 2))
 
     def neighbors(self, cell):
         x, y = cell
@@ -344,7 +344,7 @@ class Game:
         }
         self.wall_materials = []
         for kind, x, y, lx, lz in self.maze.runs:
-            length = lx if kind == "H" else lz
+            length = lx
             self.wall_materials.append(
                 Material(texture=self.stone_tex, uv_scale=(max(0.5, length * 1.6), 1.4)))
         self.walls = []
@@ -558,7 +558,7 @@ class Game:
             else:
                 side = 0 if top_down else (1 if eye[0] > x else -1)
                 mesh = self.wall_meshes[("V", side)]
-                model = matmul(translation(x, 0, y), scaling(1, 1, lz))
+                model = matmul(translation(x, 0, y), scaling(1, 1, lx))
             out.append(Entity(mesh, model, mat))
         return out
 
@@ -665,7 +665,7 @@ class Game:
             if kind == "H":
                 rect = (ox + x * cell, oy + y * cell, max(2, lx * cell), 2)
             else:
-                rect = (ox + x * cell, oy + y * cell, 2, max(2, lz * cell))
+                rect = (ox + x * cell, oy + y * cell, 2, max(2, lx * cell))
             pygame.draw.rect(screen, (150, 100, 85), rect)
         for w in self.water:
             cx, cy = w["cell"]
