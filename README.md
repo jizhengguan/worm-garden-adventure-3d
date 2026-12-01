@@ -20,10 +20,11 @@ textures are generated with **Pillow**. No 3D engine or GPU renderer is used.
 
 ## Demo video
 
-[Watch the 2–4 minute demo on OneDrive](https://1drv.ms/v/c/289c0460b4eb4223/IQDzlUwaPSPsTLUxn3Pap_MvAbxQpKdpxYsT3u5ej5GBIY8?e=uozFa2)
+[Watch the updated 2–4 minute demo on OneDrive](https://1drv.ms/v/c/289c0460b4eb4223/IQDzlUwaPSPsTLUxn3Pap_MvAbxQpKdpxYsT3u5ej5GBIY8?e=CoBMiP)
 
-The recording shows both projections, all three camera presets, jumping over water and birds,
-the minimap, the fog toggle, the follow camera and the wireframe/depth debug views.
+The recording shows the start screen, the C-key worm/car/plane skins, the pause menu,
+both projections, all three camera presets, jumping over water and birds, the minimap,
+the fog toggle, the follow camera and the wireframe/depth debug views.
 
 ## Requirements
 
