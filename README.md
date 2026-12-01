@@ -15,6 +15,8 @@ textures are generated with **Pillow**. No 3D engine or GPU renderer is used.
 - Three camera presets, a perspective/orthographic toggle, orbit and zoom.
 - Two original extensions: **depth fog** and a **smoothed third-person follow camera**.
 - A screen-space **minimap** (M) showing the maze, apples, birds, water, exit and the worm.
+- A **start screen** and a **pause menu** (Enter/Space to start, Esc to pause, Q to quit).
+- **Three transform skins**: press **C** to cycle worm -> car -> plane -> worm.
 
 ## Demo video
 
@@ -54,11 +56,15 @@ python main.py --frames 5
 
 | Key | Action |
 |---|---|
+| Enter / Space (start screen) | start the game |
+| Esc | pause / resume (on the start screen: quit) |
+| Q | quit from the pause menu |
 | W A S D / arrows | move the worm in world space |
 | Space | jump (real world Y, gravity, height-aware hazards) |
+| C | transform: worm -> car -> plane -> worm |
 | R | restart (score and level reset) |
 | P | toggle perspective / orthographic projection |
-| 1 / 2 / 3 | elevated overview / low side view / follow camera |
+| 1 / 2 / 3 | top-down overview / low side view / follow camera |
 | Mouse drag | orbit the camera |
 | Mouse wheel | zoom |
 | F | launch 3D fireworks at the worm |

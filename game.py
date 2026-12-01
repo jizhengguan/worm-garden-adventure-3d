@@ -220,6 +220,7 @@ class Game:
         self.font = pygame.font.SysFont("consolas", 18)
         self.big_font = pygame.font.SysFont("consolas", 26, bold=True)
         self.small_font = pygame.font.SysFont("consolas", 15)
+        self.title_font = pygame.font.SysFont("consolas", 42, bold=True)
         self.resolution_index = resolution_index
         rw, rh = RES_PRESETS[self.resolution_index]
         self.renderer = Renderer(rw, rh)
@@ -266,6 +267,8 @@ class Game:
         self.texture_filter = "nearest"
         self.show_help = True
         self.paused = False
+        self.state = "start"      # start / playing / paused
+        self.form = 0             # 0 = worm, 1 = car, 2 = plane
         self.last_render_ms = 0.0
         self.fps = 0.0
         self.frame_count = 0
@@ -286,6 +289,7 @@ class Game:
         self.trail = [self.player.copy()]
         self.particles = []
         self._follow_target = None
+        self.form = 0
         self.start_time = time.time()
         self._spawn_collectibles()
         self._spawn_birds()
@@ -381,6 +385,15 @@ class Game:
         self.mat_worm_body = Material(base_color=(45, 165, 135))
         self.mat_eye = Material(base_color=(245, 250, 255))
         self.mat_pupil = Material(base_color=(10, 12, 18))
+        # transform skins
+        self.mat_car_body = Material(base_color=(220, 70, 60), emissive=0.05)
+        self.mat_car_glass = Material(base_color=(80, 170, 220), emissive=0.1)
+        self.mat_car_dark = Material(base_color=(30, 30, 36))
+        self.mat_car_light = Material(base_color=(255, 230, 120), emissive=0.5)
+        self.mat_plane_body = Material(base_color=(210, 220, 235))
+        self.mat_plane_wing = Material(base_color=(155, 180, 210))
+        self.mat_plane_dark = Material(base_color=(40, 50, 70))
+        self.mat_prop = Material(base_color=(90, 90, 100))
 
     # -- helpers -----------------------------------------------------------
     def world_player(self):
@@ -600,24 +613,87 @@ class Game:
                                             matmul(rotation_z(side * flap),
                                                    scaling(0.30, 0.03, 0.16)))))
                 ents.append(Entity(self.cube, wing, self.mat_bird_wing))
-        # worm: head + trailing body segments + eyes
+        # player (worm, car or plane skin)
+        ents.extend(self.player_entities())
+        return ents
+
+    def player_entities(self):
+        ents = []
         head = self.world_player()
-        ents.append(Entity(self.sphere,
-                           matmul(translation(head[0], head[1], head[2]),
-                                  scaling(0.34, 0.34, 0.34)), self.mat_worm_head))
-        for i in range(1, 4):
-            idx = max(0, len(self.trail) - 1 - i * 4)
-            p = self.trail[idx]
+        yaw = math.atan2(self.facing[0], self.facing[1])
+        if self.form == 0:
+            # classic worm: head + trailing body segments + eyes
+            ents.append(Entity(self.sphere,
+                               matmul(translation(head[0], head[1], head[2]),
+                                      scaling(0.34, 0.34, 0.34)), self.mat_worm_head))
+            for i in range(1, 4):
+                idx = max(0, len(self.trail) - 1 - i * 4)
+                p = self.trail[idx]
+                ents.append(Entity(self.sphere_small,
+                                   matmul(translation(p[0], self.player_y + 0.2 - i * 0.01, p[2]),
+                                          scaling(0.24, 0.24, 0.24)), self.mat_worm_body))
+            for sx in (-0.08, 0.08):
+                eye = matmul(translation(head[0] + sx, head[1] + 0.08, head[2] + 0.19),
+                             scaling(0.045, 0.045, 0.045))
+                ents.append(Entity(self.cube, eye, self.mat_eye))
+                pupil = matmul(translation(head[0] + sx, head[1] + 0.08, head[2] + 0.235),
+                               scaling(0.02, 0.02, 0.02))
+                ents.append(Entity(self.cube, pupil, self.mat_pupil))
+            return ents
+
+        base = matmul(translation(self.player[0], self.player_y, self.player[2]),
+                      rotation_y(yaw))
+        if self.form == 1:
+            # little car: body, cabin, four wheels and headlights
+            ents.append(Entity(self.cube,
+                               matmul(base, matmul(translation(0, 0.24, 0),
+                                                   scaling(0.46, 0.18, 0.76))),
+                               self.mat_car_body))
+            ents.append(Entity(self.cube,
+                               matmul(base, matmul(translation(0, 0.39, -0.05),
+                                                   scaling(0.32, 0.16, 0.34))),
+                               self.mat_car_glass))
+            for sx in (-0.27, 0.27):
+                for sz in (-0.25, 0.25):
+                    ents.append(Entity(self.cube,
+                                       matmul(base, matmul(translation(sx, 0.10, sz),
+                                                           scaling(0.12, 0.16, 0.20))),
+                                       self.mat_car_dark))
+            for sx in (-0.13, 0.13):
+                ents.append(Entity(self.cube,
+                                   matmul(base, matmul(translation(sx, 0.24, 0.39),
+                                                       scaling(0.08, 0.06, 0.03))),
+                                   self.mat_car_light))
+        else:
+            # little plane: fuselage, wings, tail, cockpit and spinning propeller
+            hover = 0.35 + 0.04 * math.sin(time.time() * 3.0)
+            base = matmul(translation(self.player[0], self.player_y + hover, self.player[2]),
+                          rotation_y(yaw))
             ents.append(Entity(self.sphere_small,
-                               matmul(translation(p[0], self.player_y + 0.2 - i * 0.01, p[2]),
-                                      scaling(0.24, 0.24, 0.24)), self.mat_worm_body))
-        for sx in (-0.08, 0.08):
-            eye = matmul(translation(head[0] + sx, head[1] + 0.08, head[2] + 0.19),
-                         scaling(0.045, 0.045, 0.045))
-            ents.append(Entity(self.cube, eye, self.mat_eye))
-            pupil = matmul(translation(head[0] + sx, head[1] + 0.08, head[2] + 0.235),
-                           scaling(0.02, 0.02, 0.02))
-            ents.append(Entity(self.cube, pupil, self.mat_pupil))
+                               matmul(base, scaling(0.16, 0.14, 0.55)), self.mat_plane_body))
+            ents.append(Entity(self.cube,
+                               matmul(base, matmul(translation(0, 0, 0),
+                                                   scaling(0.95, 0.05, 0.22))),
+                               self.mat_plane_wing))
+            ents.append(Entity(self.cube,
+                               matmul(base, matmul(translation(0, 0, -0.42),
+                                                   scaling(0.34, 0.05, 0.14))),
+                               self.mat_plane_wing))
+            ents.append(Entity(self.cube,
+                               matmul(base, matmul(translation(0, 0.12, -0.42),
+                                                   scaling(0.05, 0.22, 0.18))),
+                               self.mat_plane_dark))
+            ents.append(Entity(self.sphere_small,
+                               matmul(base, matmul(translation(0, 0.10, 0.10),
+                                                   scaling(0.10, 0.08, 0.16))),
+                               self.mat_plane_dark))
+            spin = time.time() * 22.0
+            for ang in (0.0, math.pi / 2):
+                ents.append(Entity(self.cube,
+                                   matmul(base, matmul(translation(0, 0, 0.55),
+                                                       matmul(rotation_z(spin + ang),
+                                                              scaling(0.04, 0.34, 0.04)))),
+                                   self.mat_prop))
         return ents
 
     def render(self):
@@ -706,9 +782,11 @@ class Game:
         elapsed = time.time() - self.start_time
         screen.blit(self.font.render(f"TIME {int(elapsed // 60):02}:{int(elapsed % 60):02}", True, (235, 245, 250)), (470, 10))
         screen.blit(self.font.render(f"{self.camera.projection.upper()}", True, (120, 240, 230)), (650, 10))
-        screen.blit(self.font.render(f"{self.fps:4.1f} FPS", True, (180, 220, 235)), (850, 10))
+        form_name = ("WORM", "CAR", "PLANE")[self.form]
+        screen.blit(self.font.render(f"FORM {form_name}", True, (255, 190, 120)), (790, 10))
+        screen.blit(self.font.render(f"{self.fps:4.1f} FPS", True, (180, 220, 235)), (910, 10))
         info = (f"res {self.renderer.width}x{self.renderer.height} | render {self.last_render_ms:5.1f} ms | "
-                f"tris {self.renderer.stats['triangles']} | P projection | 1/2/3 camera | F1 wire | F3 depth | F5 res")
+                f"tris {self.renderer.stats['triangles']} | P projection | C transform | 1/2/3 camera")
         screen.blit(self.small_font.render(info, True, (170, 200, 215)), (14, 38))
         self.draw_minimap()
         if self.show_help:
@@ -716,15 +794,60 @@ class Game:
             panel.fill((4, 16, 28, 210))
             screen.blit(panel, (0, WINDOW_H - 96))
             lines = [
-                "WASD / arrows: move    SPACE: jump    R: restart    F: fireworks",
-                "Mouse drag: orbit      Wheel: zoom      P: perspective / orthographic",
-                "1 elevated   2 side   3 follow     M: minimap    T: texture filter    F5: resolution",
+                "WASD / arrows: move    SPACE: jump    C: transform    R: restart    F: fireworks",
+                "Mouse drag: orbit      Wheel: zoom      P: perspective/ortho      ESC: pause",
+                "1 top-down   2 side   3 follow     M: minimap    T: texture filter    F5: resolution",
                 "Collect all 4 apples, then reach the checkered flag.",
             ]
             y = WINDOW_H - 90
             for line in lines:
                 screen.blit(self.small_font.render(line, True, (200, 225, 235)), (14, y))
                 y += 20
+
+    def draw_start_screen(self):
+        overlay = pygame.Surface((WINDOW_W, WINDOW_H), pygame.SRCALPHA)
+        overlay.fill((2, 8, 16, 245))
+        self.screen.blit(overlay, (0, 0))
+        title = self.title_font.render("WORM'S GARDEN ADVENTURE 3D", True, (235, 245, 250))
+        self.screen.blit(title, ((WINDOW_W - title.get_width()) // 2, 90))
+        sub = self.big_font.render("A NumPy software renderer  -  GEIAL31L-B2a", True, (120, 220, 235))
+        self.screen.blit(sub, ((WINDOW_W - sub.get_width()) // 2, 150))
+        lines = [
+            "WASD / arrows: move    SPACE: jump    C: transform (worm / car / plane)",
+            "P: perspective / orthographic    1 / 2 / 3: top-down / side / follow",
+            "G: fog    T: texture filter    M: minimap    F: fireworks    F5: resolution",
+            "Collect FOUR apples, then reach the checkered flag.",
+        ]
+        y = 250
+        for line in lines:
+            text = self.font.render(line, True, (200, 225, 235))
+            self.screen.blit(text, ((WINDOW_W - text.get_width()) // 2, y))
+            y += 38
+        prompt = self.big_font.render("PRESS ENTER OR SPACE TO START", True, (255, 210, 90))
+        self.screen.blit(prompt, ((WINDOW_W - prompt.get_width()) // 2, 470))
+        small = self.small_font.render("ESC: quit    During play ESC opens the pause menu", True, (160, 190, 210))
+        self.screen.blit(small, ((WINDOW_W - small.get_width()) // 2, 525))
+
+    def draw_pause_screen(self):
+        overlay = pygame.Surface((WINDOW_W, WINDOW_H), pygame.SRCALPHA)
+        overlay.fill((2, 8, 16, 190))
+        self.screen.blit(overlay, (0, 0))
+        title = self.title_font.render("PAUSED", True, (255, 245, 220))
+        self.screen.blit(title, ((WINDOW_W - title.get_width()) // 2, 130))
+        form_name = ("WORM", "CAR", "PLANE")[self.form]
+        info = self.big_font.render(
+            f"LEVEL {self.level}    SCORE {self.score}    FORM {form_name}", True, (200, 230, 240))
+        self.screen.blit(info, ((WINDOW_W - info.get_width()) // 2, 230))
+        lines = [
+            "ESC / ENTER: resume",
+            "R: restart from level 1",
+            "Q: quit",
+        ]
+        y = 320
+        for line in lines:
+            text = self.font.render(line, True, (210, 230, 240))
+            self.screen.blit(text, ((WINDOW_W - text.get_width()) // 2, y))
+            y += 40
 
     def run(self):
         running = True
@@ -734,12 +857,39 @@ class Game:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.VIDEORESIZE:
-                    self.screen = pygame.display.set_mode((max(640, event.w), max(400, event.h)), pygame.RESIZABLE)
+                    self.screen = pygame.display.set_mode((max(640, event.w), max(400, event.h)),
+                                                          pygame.RESIZABLE)
                 elif event.type == pygame.KEYDOWN:
+                    if self.state == "start":
+                        if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                            self.state = "playing"
+                            self.start_time = time.time()
+                            self.fps_timer = time.time()
+                            self.frame_count = 0
+                        elif event.key == pygame.K_ESCAPE:
+                            running = False
+                        continue
+                    if self.state == "paused":
+                        if event.key in (pygame.K_ESCAPE, pygame.K_RETURN):
+                            if getattr(self, "_pause_started", None):
+                                self.start_time += time.time() - self._pause_started
+                            self._pause_started = None
+                            self.state = "playing"
+                        elif event.key == pygame.K_r:
+                            self.new_level(reset_score=True)
+                            self.state = "playing"
+                        elif event.key == pygame.K_q:
+                            running = False
+                        continue
+                    # playing
                     if event.key == pygame.K_ESCAPE:
-                        running = False
+                        self.state = "paused"
+                        self._pause_started = time.time()
                     elif event.key == pygame.K_r:
                         self.new_level(reset_score=True)
+                    elif event.key == pygame.K_c:
+                        self.form = (self.form + 1) % 3
+                        self.firework(self.world_player())
                     elif event.key == pygame.K_p:
                         self.camera.projection = ("orthographic" if self.camera.projection == "perspective"
                                                   else "perspective")
@@ -766,7 +916,7 @@ class Game:
                         if self.grounded:
                             self.vy = JUMP_SPEED
                             self.grounded = False
-                elif event.type == pygame.MOUSEBUTTONDOWN:
+                elif self.state == "playing" and event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 4:
                         self.camera.zoom(0.92)
                     elif event.button == 5:
@@ -777,16 +927,23 @@ class Game:
                 elif event.type == pygame.MOUSEBUTTONUP:
                     if event.button == 1:
                         self.dragging = False
-                elif event.type == pygame.MOUSEMOTION and getattr(self, "dragging", False):
+                elif self.state == "playing" and event.type == pygame.MOUSEMOTION and getattr(self, "dragging", False):
                     dx = event.pos[0] - self.last_mouse[0]
                     dy = event.pos[1] - self.last_mouse[1]
                     self.last_mouse = event.pos
                     self.camera.orbit(dx * 0.006, -dy * 0.004)
 
-            if not self.paused:
+            if self.state == "playing":
                 self.update(dt)
                 self.render()
                 self.renderer.present(self.screen)
                 self.hud()
-                pygame.display.flip()
+            else:
+                self.render()
+                self.renderer.present(self.screen)
+                if self.state == "start":
+                    self.draw_start_screen()
+                else:
+                    self.draw_pause_screen()
+            pygame.display.flip()
         pygame.quit()
